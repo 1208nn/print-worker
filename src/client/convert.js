@@ -12,7 +12,8 @@ async function* renderPdf(file, dpi, color, onProgress) {
 	const pdfjs = await import('pdfjs-dist');
 	pdfjs.GlobalWorkerOptions.workerSrc = new URL('./pdf-worker.js', import.meta.url).href;
 
-	const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+	const task = pdfjs.getDocument({ data: await file.arrayBuffer() });
+	const pdf = await task.promise;
 	for (let number = 1; number <= pdf.numPages; number++) {
 		onProgress(`正在渲染第 ${number}/${pdf.numPages} 页`);
 		const page = await pdf.getPage(number);
@@ -27,7 +28,7 @@ async function* renderPdf(file, dpi, color, onProgress) {
 		}).promise;
 		yield readPixels(canvas, context, dpi, color);
 	}
-	await pdf.destroy();
+	await task.destroy();
 }
 
 async function* renderImage(file, dpi, color) {

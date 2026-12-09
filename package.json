@@ -3,6 +3,7 @@
 	"version": "0.0.0",
 	"private": true,
 	"type": "module",
+    "packageManager": "pnpm@12.26.0",
 	"scripts": {
 		"build": "esbuild src/client/app.js src/client/pdf-worker.js --bundle --minify --format=esm --splitting --target=es2022 --outdir=public --entry-names=[name] --chunk-names=chunk-[hash]",
 		"dev": "pnpm build && node scripts/wrangler.mjs dev",

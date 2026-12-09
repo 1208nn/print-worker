@@ -10,7 +10,7 @@ export async function convert(file, { format, dpi, color, onProgress = () => {} 
 
 async function* renderPdf(file, dpi, color, onProgress) {
 	const pdfjs = await import('pdfjs-dist');
-	pdfjs.GlobalWorkerOptions.workerSrc = new URL('./pdf-worker.js', import.meta.url);
+	pdfjs.GlobalWorkerOptions.workerSrc = new URL('./pdf-worker.js', import.meta.url).href;
 
 	const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
 	for (let number = 1; number <= pdf.numPages; number++) {

@@ -1,20 +1,83 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="zh-CN">
 	<head>
-		<meta charset="UTF-8" />
-		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-		<title>Hello, World!</title>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="theme-color" content="#fbfbfa" media="(prefers-color-scheme: light)" />
+		<meta name="theme-color" content="#101014" media="(prefers-color-scheme: dark)" />
+		<title>打印</title>
+		<link rel="stylesheet" href="/app.css" />
 	</head>
 	<body>
-		<h1 id="heading"></h1>
-		<p>This page comes from a static asset stored at `public/index.html` as configured in `wrangler.jsonc`.</p>
-		<script>
-			fetch('/message')
-				.then((resp) => resp.text())
-				.then((text) => {
-					const h1 = document.getElementById('heading');
-					h1.textContent = text;
-				});
-		</script>
+		<header>
+			<h1>打印</h1>
+			<p id="printer">正在读取打印机…</p>
+			<label class="key">
+				密钥
+				<input id="key" type="password" autocomplete="off" placeholder="PRINT_KEY" />
+			</label>
+		</header>
+
+		<main>
+			<section>
+				<h2>文本</h2>
+				<textarea id="text" rows="6" placeholder="要打印的内容"></textarea>
+				<div class="controls">
+					<label>
+						份数
+						<input id="text-copies" type="number" min="1" max="99" value="1" />
+					</label>
+					<button id="text-print" type="button">打印文本</button>
+					<button id="selftest" type="button" class="quiet">打印测试页</button>
+				</div>
+			</section>
+
+			<section>
+				<h2>文件</h2>
+				<div id="drop" class="drop">
+					<span id="file-name">把 PDF 或图片拖到这里</span>
+					<button id="pick" type="button" class="quiet">选择文件</button>
+					<input id="file" type="file" accept="application/pdf,image/*" hidden />
+				</div>
+				<div class="controls">
+					<label>
+						格式
+						<select id="format">
+							<option value="ps">PostScript</option>
+							<option value="pcl">PCL 5 · 黑白</option>
+						</select>
+					</label>
+					<label>
+						分辨率
+						<select id="dpi">
+							<option>150</option>
+							<option selected>300</option>
+							<option>600</option>
+						</select>
+					</label>
+					<label>
+						色彩
+						<select id="color">
+							<option value="mono">黑白</option>
+							<option value="color">彩色</option>
+						</select>
+					</label>
+					<label>
+						份数
+						<input id="file-copies" type="number" min="1" max="99" value="1" />
+					</label>
+				</div>
+				<button id="file-print" type="button" disabled>转换并打印</button>
+			</section>
+
+			<p id="notice" role="status" aria-live="polite"></p>
+
+			<section>
+				<h2>最近任务</h2>
+				<ul id="jobs"></ul>
+			</section>
+		</main>
+
+		<script type="module" src="/app.js"></script>
 	</body>
 </html>

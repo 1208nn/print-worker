@@ -1,65 +1,105 @@
-import { DurableObject } from "cloudflare:workers";
+import { authorize } from './auth';
+import { text } from './bytes';
+import { problem } from './http';
+import { KINDS, type Kind } from './printer';
+import { Spooler, type SpoolJob } from './spooler';
 
-/**
- * Welcome to Cloudflare Workers! This is your first Durable Objects application.
- *
- * - Run `npm run dev` in your terminal to start a development server
- * - Open a browser tab at http://localhost:8787/ to see your Durable Object in action
- * - Run `npm run deploy` to publish your application
- *
- * Bind resources to your worker in `wrangler.jsonc`. After adding bindings, a type definition for the
- * `Env` object can be regenerated with `npm run cf-typegen`.
- *
- * Learn more at https://developers.cloudflare.com/durable-objects
- */
+export { Spooler };
 
+const MAX_COPIES = 99;
 
-/** A Durable Object's behavior is defined in an exported Javascript class */
-export class MyDurableObject extends DurableObject {
-	/**
-	 * The constructor is invoked once upon creation of the Durable Object, i.e. the first call to
-	 * 	`DurableObjectStub::get` for a given identifier (no-op constructors can be omitted)
-	 *
-	 * @param ctx - The interface for interacting with Durable Object state
-	 * @param env - The interface to reference bindings declared in wrangler.jsonc
-	 */
-	constructor(ctx: DurableObjectState, env: Env) {
-		super(ctx, env);
-	}
+const SECURITY_HEADERS: Record<string, string> = {
+	'content-security-policy':
+		"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+	'x-frame-options': 'DENY',
+	'x-content-type-options': 'nosniff',
+	'referrer-policy': 'same-origin',
+};
 
-	/**
-	 * The Durable Object exposes an RPC method sayHello which will be invoked when a Durable
-	 *  Object instance receives a request from a Worker via the same method invocation on the stub
-	 *
-	 * @param name - The name provided to a Durable Object instance from a Worker
-	 * @returns The greeting to be sent back to the Worker
-	 */
-	async sayHello(name: string): Promise<string> {
-		return `Hello, ${name}!`;
-	}
-}
+type Handler = (request: Request, env: Env, url: URL) => Response | Promise<Response>;
+
+const routes: Record<string, Handler> = {
+	'GET /api/printer': (_request, env) =>
+		Response.json({
+			mode: env.PRINTER_MODE,
+			target: env.PRINTER_TARGET,
+			ippPath: env.PRINTER_IPP_PATH,
+			maxMb: Number(env.MAX_UPLOAD_MB),
+		}),
+
+	'GET /api/spool': async (_request, env) => Response.json({ jobs: await spooler(env).recent() }),
+
+	'POST /api/spool': async (request, env, url) => {
+		const kind = url.searchParams.get('kind') ?? 'passthrough';
+		if (!KINDS.includes(kind as Kind)) return problem(400, `unsupported kind: ${kind}`);
+
+		const copies = readCopies(url);
+		if (!copies) return problem(400, `copies must be an integer between 1 and ${MAX_COPIES}`);
+
+		const limit = maxBytes(env);
+		const tooBig = `the document is larger than ${env.MAX_UPLOAD_MB} MB`;
+		if (Number(request.headers.get('content-length')) > limit) return problem(413, tooBig);
+
+		const bytes = new Uint8Array(await request.arrayBuffer());
+		if (bytes.length > limit) return problem(413, tooBig);
+		if (bytes.length === 0) return problem(400, 'the document is empty');
+
+		return accepted(
+			await spooler(env).submit({
+				title: (url.searchParams.get('title') ?? 'document').slice(0, 120),
+				kind: kind as Kind,
+				copies,
+				feed: url.searchParams.get('feed') !== '0',
+				bytes,
+			}),
+		);
+	},
+
+	'POST /api/selftest': async (_request, env, url) => {
+		const copies = readCopies(url);
+		if (!copies) return problem(400, `copies must be an integer between 1 and ${MAX_COPIES}`);
+
+		const bytes = text(
+			['print-worker self test', new Date().toISOString(), `printer: ${env.PRINTER_TARGET} (${env.PRINTER_MODE})`, ''].join('\n'),
+		);
+		return accepted(await spooler(env).submit({ title: 'selftest.txt', kind: 'text', copies, feed: true, bytes }));
+	},
+};
 
 export default {
-	/**
-	 * This is the standard fetch handler for a Cloudflare Worker
-	 *
-	 * @param request - The request submitted to the Worker from the client
-	 * @param env - The interface to reference bindings declared in wrangler.jsonc
-	 * @param ctx - The execution context of the Worker
-	 * @returns The response to be sent back to the client
-	 */
-	async fetch(request, env, ctx): Promise<Response> {
-		// Create a stub to open a communication channel with the Durable Object
-		// instance named "foo".
-		//
-		// Requests from all Workers to the Durable Object instance named "foo"
-		// will go to a single remote Durable Object instance.
-		const stub = env.MY_DURABLE_OBJECT.getByName("foo");
+	async fetch(request, env) {
+		const url = new URL(request.url);
+		if (url.pathname === '/healthz') return Response.json({ ok: true });
 
-		// Call the `sayHello()` RPC method on the stub to invoke the method on
-		// the remote Durable Object instance.
-		const greeting = await stub.sayHello("world");
+		// The page itself is public; only the API behind it needs the key.
+		const handler = routes[`${request.method} ${url.pathname}`];
+		if (!handler) return serveAssets(request, env);
 
-		return new Response(greeting);
+		const refused = authorize(request, env);
+		if (refused) return refused;
+
+		try {
+			return await handler(request, env, url);
+		} catch (error) {
+			return problem(502, `the print spooler is unavailable: ${error instanceof Error ? error.message : error}`);
+		}
 	},
 } satisfies ExportedHandler<Env>;
+
+const spooler = (env: Env) => env.SPOOLER.getByName('printer');
+
+const accepted = (job: SpoolJob) => Response.json({ job }, { status: job.state === 'failed' ? 502 : 202 });
+
+const maxBytes = (env: Env) => Number(env.MAX_UPLOAD_MB) * 1024 * 1024;
+
+function readCopies(url: URL): number | undefined {
+	const copies = Number(url.searchParams.get('copies') ?? 1);
+	return Number.isInteger(copies) && copies >= 1 && copies <= MAX_COPIES ? copies : undefined;
+}
+
+async function serveAssets(request: Request, env: Env): Promise<Response> {
+	const response = await env.ASSETS.fetch(request);
+	const headers = new Headers(response.headers);
+	for (const [name, value] of Object.entries(SECURITY_HEADERS)) headers.set(name, value);
+	return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}

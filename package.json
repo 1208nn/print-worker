@@ -1,15 +1,21 @@
 {
-	"name": "aged-dawn-2aca",
+	"name": "print-worker",
 	"version": "0.0.0",
 	"private": true,
+	"type": "module",
 	"scripts": {
-		"deploy": "wrangler deploy",
-		"dev": "wrangler dev",
-		"start": "wrangler dev",
+		"build": "esbuild src/client/app.js src/client/pdf-worker.js --bundle --minify --format=esm --splitting --target=es2022 --outdir=public --entry-names=[name] --chunk-names=chunk-[hash]",
+		"dev": "pnpm build && node scripts/wrangler.mjs dev",
+		"deploy": "pnpm build && node scripts/wrangler.mjs deploy",
+		"check": "tsc --noEmit",
+		"test": "node --import ./test/register.mjs --test test/*.test.mjs",
 		"cf-typegen": "wrangler types"
 	},
 	"devDependencies": {
 		"@types/node": "^26.6.11",
+		"esbuild": "^0.25.0",
+		"jsonc-parser": "^3.3.1",
+		"pdfjs-dist": "^6.5.438",
 		"typescript": "^5.5.2",
 		"wrangler": "^4.171.0"
 	}

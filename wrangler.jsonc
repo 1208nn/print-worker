@@ -4,33 +4,38 @@
  */
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
-	"name": "aged-dawn-2aca",
+	"name": "print-worker",
 	"main": "src/index.ts",
 	"compatibility_date": "2026-12-01",
 	"migrations": [
 		{
 			"new_sqlite_classes": [
-				"MyDurableObject"
+				"Spooler"
 			],
 			"tag": "v1"
 		}
 	],
 	"assets": {
 		// The path to the directory containing the `index.html` file to be served at `/`
-		"directory": "./public"
+		"directory": "./public",
+		// The Worker answers first so it can handle /api/* and put security headers on every response.
+		"binding": "ASSETS",
+		"run_worker_first": true
 	},
 	"durable_objects": {
 		"bindings": [
 			{
-				"class_name": "MyDurableObject",
-				"name": "MY_DURABLE_OBJECT"
+				"class_name": "Spooler",
+				"name": "SPOOLER"
 			}
 		]
 	},
 	"observability": {
 		"enabled": true
 	},
-	"upload_source_maps": true
+	"upload_source_maps": true,
+	// Variables and secrets are set in the dashboard; keep_vars stops deployments from deleting them.
+	"keep_vars": true
 	/**
 	 * Smart Placement
 	 * https://developers.cloudflare.com/workers/configuration/smart-placement/#smart-placement

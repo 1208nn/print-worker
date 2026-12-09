@@ -165,3 +165,11 @@ dist
 .env*
 !.env.example
 .wrangler/
+
+# esbuild output
+/public/app.js
+/public/pdf-worker.js
+/public/chunk-*.js
+
+# throwaway config written by scripts/wrangler.mjs
+/wrangler.local.jsonc
